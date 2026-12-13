@@ -1,0 +1,221 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Elyra 4.2.0 adds AI-centric
+    # extensions to JupyterLab on
+    # your TerraMaster NAS: a visual
+    # pipeline editor, reusable code
+    # snippets, Python and R script
+    # editors, Git integration and
+    # an optional AI assistant. It
+    # includes a Python 3 kernel
+    # (pandas and matplotlib are
+    # installed); no R or Scala
+    # kernel is included. Open
+    # http://<NAS>:19078/lab and log
+    # in with the access token
+    # described below.
+    # WARNING: anyone who has the
+    # token can run notebooks, code
+    # and a terminal shell as user
+    # 1000 inside this container, so
+    # the token is effectively a
+    # shell password. Keep port
+    # 19078 on a trusted LAN only,
+    # never expose it directly to
+    # the internet or through port
+    # forwarding, and reach it from
+    # outside only through a VPN.
+    # The connection is plain HTTP,
+    # so the token is not encrypted
+    # in transit.
+    # Packaged unmodified from the
+    # upstream project's official
+    # Docker Hub image
+    # elyra/elyra:4.2.0,
+    # version-pinned for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not latest.
+    # The entrypoint below runs the
+    # upstream README command
+    # "jupyter lab" because the
+    # image default start-elyra.sh
+    # calls a start-notebook.sh
+    # that this image does not
+    # contain. Licence: Apache-2.0
+    # (upstream LICENSE bundled
+    # verbatim as
+    # upstream-LICENSE.txt). The
+    # Elyra name is not used to
+    # endorse this package.
+    image: elyra/elyra:4.2.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # One mount: the app data
+    # folder's data/ is /data in
+    # the container and is also the
+    # JupyterLab root folder, so
+    # notebooks and files you create
+    # live there. It also holds
+    # jupyter-token.txt (the
+    # generated access token, mode
+    # 600) and the hidden
+    # .jupyter-config, .jupyter-data,
+    # .elyra-metadata and .ipython
+    # folders with JupyterLab and
+    # Elyra settings, pipeline
+    # runtime and snippet metadata.
+    # Privacy: all of it lives only
+    # in this folder; deleting the
+    # app data folder deletes it
+    # together. Treat the folder
+    # and its backups as private:
+    # notebooks, settings and the
+    # token file are in there. Run
+    # only one instance on the same
+    # data folder.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # JupyterLab web UI:
+    # http://<NAS>:19078/lab (8888
+    # inside the container, the only
+    # published port). WARNING:
+    # trusted LAN only, as above;
+    # the token grants code and
+    # terminal shell execution as
+    # user 1000 in the container.
+    ports:
+      - "19078:8888"
+    # No secret is written in this
+    # file. HOME stays /home/jovyan
+    # because the Elyra and
+    # JupyterLab extensions are
+    # installed in that user's
+    # Python user site inside the
+    # image; mounting data over the
+    # home folder would hide them.
+    # Instead the Jupyter config,
+    # data and runtime folders, the
+    # Elyra metadata folder and the
+    # IPython folder are pointed at
+    # /data so settings persist in
+    # the app data folder.
+    # JUPYTER_TOKEN_FILE only names
+    # the generated token file; the
+    # token itself is created on
+    # first start by the entrypoint
+    # below and is never printed to
+    # the log.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOME=/home/jovyan
+      - JUPYTER_CONFIG_DIR=/data/.jupyter-config
+      - JUPYTER_DATA_DIR=/data/.jupyter-data
+      - JUPYTER_RUNTIME_DIR=/data/.jupyter-data/runtime
+      - ELYRA_METADATA_PATH=/data/.elyra-metadata
+      - IPYTHONDIR=/data/.ipython
+      - GIT_CONFIG_GLOBAL=/data/.gitconfig
+      - JUPYTER_TOKEN_FILE=/data/jupyter-token.txt
+    working_dir: /data
+    # First start only: if no token
+    # file is present, generate a
+    # random 48-character token into
+    # /data/jupyter-token.txt (mode
+    # 600, via a temporary file so a
+    # failed start cannot leave an
+    # empty one, and with no trailing
+    # newline because Jupyter reads
+    # the file verbatim). Read it
+    # with the TOS file manager from
+    # data/jupyter-token.txt in the
+    # app data folder, then paste it
+    # at the login page or open
+    # http://<NAS>:19078/lab?token=
+    # followed by the token. The
+    # token is never printed to the
+    # log and does not change on
+    # restart. To rotate it, stop
+    # the app, delete the token
+    # file, start the app again and
+    # read the new token. Then run
+    # the upstream README command
+    # "jupyter lab" bound to all
+    # interfaces on port 8888 with
+    # /data as the root folder.
+    # allow_remote_access lets the
+    # NAS hostname or LAN address be
+    # used as the Host header; the
+    # token still guards every
+    # request.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data/.jupyter-config /data/.jupyter-data/runtime /data/.elyra-metadata /data/.ipython
+        if [ ! -s /data/jupyter-token.txt ]; then
+          umask 077
+          head -c 400 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 48 > /data/.jupyter-token.tmp
+          chmod 600 /data/.jupyter-token.tmp
+          mv /data/.jupyter-token.tmp /data/jupyter-token.txt
+        fi
+        cd /data
+        exec jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --ServerApp.root_dir=/data --ServerApp.allow_remote_access=True
+    # Runs as the unprivileged
+    # jovyan user 1000:1000 from the
+    # first process, the same user
+    # the upstream image defines and
+    # runs as by default, so there
+    # is no root phase and no
+    # capability is requested. The
+    # app only writes notebooks,
+    # settings, metadata and the
+    # token file in the app data
+    # folder; the program files,
+    # including the extensions in
+    # /home/jovyan/.local, are read
+    # from the image. The app data
+    # folder must be writable by uid
+    # 1000 and gid 1000. No
+    # privileged mode, host
+    # networking or devices are
+    # used. Notebooks and the
+    # terminal run code as this same
+    # user inside the container.
+    user: "1000:1000"
+    # Real probe: ask the Jupyter
+    # server status API on
+    # 127.0.0.1 inside the container,
+    # authenticating with the token
+    # read from the generated token
+    # file. The token is not written
+    # in this file and is not
+    # printed by the probe.
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; t=open('/data/jupyter-token.txt').read().strip(); r=urllib.request.Request('http://127.0.0.1:8888/api/status', headers={'Authorization': 'token '+t}); urllib.request.urlopen(r, timeout=4).read()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    # Third-party API disclosure:
+    # this package sends no
+    # telemetry and works offline
+    # by itself. Optional features
+    # connect only when you
+    # configure and use them: the
+    # AI assistant sends prompts to
+    # the provider you set up,
+    # pipeline runtimes talk to the
+    # Kubeflow Pipelines or Airflow
+    # endpoint you configure, Git
+    # integration and pip installs
+    # reach the repositories you
+    # choose, and notebook code can
+    # reach whatever it is written
+    # to reach.
+
+x-app-meta:
+  web:
+    port: 19078
+    protocol: http
